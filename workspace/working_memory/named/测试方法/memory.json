@@ -1,0 +1,34 @@
+{
+  "task_id": "task_1773474493",
+  "name": "测试方法",
+  "description": "用户保存的分析方法",
+  "created_at": 1773474493.7912774,
+  "updated_at": 1773474493.7916634,
+  "data_type": "unknown",
+  "data_schema": {},
+  "records": [
+    {
+      "id": "rec_1773474493791",
+      "timestamp": 1773474493.7916548,
+      "round_num": 1,
+      "user_command": "",
+      "summary": "测试方法",
+      "category": "algorithm",
+      "algorithm": "用户保存的方法",
+      "code": "",
+      "result": "测试结果：共8个用户",
+      "context": {
+        "file_path": "test.csv",
+        "columns": null
+      },
+      "related_data_type": "",
+      "tags": []
+    }
+  ],
+  "incremental_skill": null,
+  "skill_version": 0,
+  "metadata": {
+    "total_rounds": 1,
+    "success_count": 1
+  }
+}

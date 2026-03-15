@@ -1,0 +1,70 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>交易数据分析报告</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; }
+        h1 { color: #333; border-bottom: 2px solid #4CAF50; padding-bottom: 10px; }
+        h2 { color: #555; margin-top: 30px; }
+        table { border-collapse: collapse; width: 100%; margin: 20px 0; }
+        th { background-color: #4CAF50; color: white; padding: 12px; text-align: left; }
+        td { padding: 10px; border-bottom: 1px solid #ddd; }
+        tr:nth-child(even) { background-color: #f2f2f2; }
+        .summary { background-color: #e8f5e9; padding: 15px; border-radius: 5px; margin: 20px 0; }
+        .positive { color: #4CAF50; font-weight: bold; }
+        .negative { color: #f44336; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>交易数据分析报告</h1>
+    
+    <div class="summary">
+        <h3>数据概览</h3>
+        <p>总交易记录数: 35844</p>
+        <p>总收入交易数: 15191 笔</p>
+        <p>总支出交易数: 20588 笔</p>
+        <p>总收入总额: <span class="positive">¥134,898,567.72</span></p>
+        <p>总支出总额: <span class="negative">¥220,172,236.15</span></p>
+        <p>净收入: <span class="negative">¥-85,273,668.43</span></p>
+    </div>
+    
+    <h2>收入前10的交易对方</h2>
+    <table>
+<caption>收入排名</caption>
+<tr><th>交易对方信息</th><th>总收入</th><th>交易次数</th></tr>
+<tr><td>	2088732960071094(廖祖波)</td><td>¥7,082,245.30</td><td>212</td></tr>
+<tr><td>	2088702338906451(程志辉)</td><td>¥5,689,341.00</td><td>45</td></tr>
+<tr><td>	2088842642205144(林起奋)</td><td>¥5,329,634.50</td><td>32</td></tr>
+<tr><td>	2088842176036142(廉泽鹏)</td><td>¥4,206,002.00</td><td>27</td></tr>
+<tr><td>	2088942800432891(吴华滨)</td><td>¥3,795,314.00</td><td>68</td></tr>
+<tr><td>	2088052047050021(陈镓浚)</td><td>¥3,657,407.47</td><td>64</td></tr>
+<tr><td>	2088532494164792(廖祖波)</td><td>¥3,222,590.14</td><td>163</td></tr>
+<tr><td>	2088842356185022(程志辉)</td><td>¥3,082,238.00</td><td>24</td></tr>
+<tr><td>	2088641941593637(上海茶缘社网络科技有限公司)</td><td>¥3,064,077.19</td><td>192</td></tr>
+<tr><td>	2088812812564500(袁朝勇)</td><td>¥2,551,387.00</td><td>53</td></tr>
+</table>
+    
+    <h2>支出前10的交易对方</h2>
+    <table>
+<caption>支出排名</caption>
+<tr><th>交易对方信息</th><th>总支出</th><th>交易次数</th></tr>
+<tr><td>	2088021186017998(蚂蚁（杭州）基金销售有限公司)</td><td>¥77,094,372.49</td><td>2839</td></tr>
+<tr><td>	2088832129584424(谢保顺)</td><td>¥17,592,001.00</td><td>274</td></tr>
+<tr><td>	2088152211381862(谢保顺)</td><td>¥15,404,402.00</td><td>302</td></tr>
+<tr><td>	2088442205914760(谢保顺)</td><td>¥14,671,008.00</td><td>267</td></tr>
+<tr><td>	2088542933609823(许淑娥)</td><td>¥13,640,200.00</td><td>285</td></tr>
+<tr><td>	2088622792712783(谢保顺)</td><td>¥9,561,401.00</td><td>165</td></tr>
+<tr><td>	2088721233855772(中银基金管理有限公司)</td><td>¥5,575,178.86</td><td>231</td></tr>
+<tr><td>	2088152211617480(谢保顺)</td><td>¥4,473,140.00</td><td>94</td></tr>
+<tr><td>	2088842283008184(吴华滨)</td><td>¥4,079,348.00</td><td>70</td></tr>
+<tr><td>	2088421602062959(交银施罗德基金管理有限公司)</td><td>¥2,530,825.66</td><td>87</td></tr>
+</table>
+    
+    <div style="margin-top: 40px; color: #666; font-size: 12px;">
+        <p>生成时间: 2026-03-14 16:42:07</p>
+        <p>数据来源: 701888564_账户明细d2_20251013151824_part1.csv</p>
+    </div>
+</body>
+</html>

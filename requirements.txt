@@ -1,0 +1,21 @@
+# Mini-Claw 依赖
+
+# HTTP 请求
+requests>=2.31.0
+
+# 向量搜索
+sentence-transformers>=2.2.0
+numpy>=1.24.0
+
+# 测试
+pytest>=7.4.0
+pytest-cov>=4.1.0
+pytest-mock>=3.11.0
+
+# 代码质量
+black>=23.0.0
+flake8>=6.0.0
+mypy>=1.5.0
+
+# 类型检查
+types-requests>=2.31.0

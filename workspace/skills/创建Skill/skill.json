@@ -1,0 +1,31 @@
+{
+  "name": "创建Skill",
+  "description": "智能创建数据分析技能，自动分析数据格式，生成针对性分析代码和HTML报告",
+  "when_to_use": "当用户要求创建新的分析功能、新的技能时使用",
+  "parameters": [
+    {
+      "name": "skill_name",
+      "type": "string",
+      "description": "技能名称",
+      "default": null
+    },
+    {
+      "name": "file_path",
+      "type": "string",
+      "description": "数据文件路径（用于分析格式）",
+      "default": null
+    },
+    {
+      "name": "analysis_goal",
+      "type": "string",
+      "description": "分析目标（如：分析快进快出交易）",
+      "default": null
+    },
+    {
+      "name": "output_format",
+      "type": "string",
+      "description": "输出格式（text/html）",
+      "default": "html"
+    }
+  ]
+}

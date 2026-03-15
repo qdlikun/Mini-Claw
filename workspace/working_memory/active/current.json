@@ -1,0 +1,13 @@
+{
+  "task_id": "task_20260313_213946",
+  "name": "",
+  "description": "",
+  "created_at": 1773409186.7729452,
+  "updated_at": 1773409186.7729456,
+  "data_type": "unknown",
+  "data_schema": {},
+  "records": [],
+  "incremental_skill": null,
+  "skill_version": 0,
+  "metadata": {}
+}
