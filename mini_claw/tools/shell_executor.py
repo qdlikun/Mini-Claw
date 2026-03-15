@@ -1,9 +1,11 @@
 """Shell 执行器 - 执行白名单内的 Shell 命令"""
 
 import subprocess
+import shlex
+import platform
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from mini_claw.config.settings import (
     SHELL_EXEC_TIMEOUT,
@@ -11,6 +13,9 @@ from mini_claw.config.settings import (
     FORBIDDEN_SHELL_COMMANDS,
     WORKSPACE_DIR
 )
+
+
+IS_WINDOWS = platform.system() == "Windows"
 
 
 @dataclass
@@ -80,7 +85,6 @@ class ShellExecutor:
         Raises:
             CommandNotAllowedError: 命令不在白名单中
         """
-        # 检查命令是否允许
         if not self.is_allowed(command):
             return ShellResult(
                 stdout="",
@@ -91,15 +95,25 @@ class ShellExecutor:
             )
         
         try:
-            # 执行命令
-            result = subprocess.run(
-                command,
-                shell=True,
-                capture_output=True,
-                text=True,
-                timeout=self.timeout,
-                cwd=self.workspace_dir
-            )
+            if IS_WINDOWS:
+                result = subprocess.run(
+                    command,
+                    shell=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout,
+                    cwd=self.workspace_dir
+                )
+            else:
+                cmd_parts = self._parse_command(command)
+                result = subprocess.run(
+                    cmd_parts,
+                    shell=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout,
+                    cwd=self.workspace_dir
+                )
             
             return ShellResult(
                 stdout=result.stdout,
@@ -126,6 +140,21 @@ class ShellExecutor:
                 success=False,
                 command=command
             )
+    
+    def _parse_command(self, command: str) -> List[str]:
+        """解析命令字符串为列表（用于非 Windows 系统）
+        
+        Args:
+            command: 命令字符串
+            
+        Returns:
+            命令参数列表
+        """
+        import shlex
+        try:
+            return shlex.split(command)
+        except ValueError:
+            return command.split()
     
     def is_allowed(self, command: str) -> bool:
         """检查命令是否允许执行

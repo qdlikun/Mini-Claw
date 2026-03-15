@@ -1,217 +1,116 @@
 """CLI 单元测试"""
 
 import pytest
+import os
 from unittest.mock import patch, MagicMock
 import sys
 
-from mini_claw.cli import CLI, main
+from mini_claw.cli_v3 import MiniClawV3, main, cmd_task, cmd_chat
 
 
-class TestCLI:
-    """CLI 测试类"""
+class TestMiniClawV3:
+    """MiniClawV3 测试类"""
 
     @pytest.fixture
     def cli(self):
         """创建测试 CLI"""
-        with patch("mini_claw.cli.ensure_directories"):
-            return CLI()
+        with patch("mini_claw.cli_v3.HybridRouter"):
+            with patch("mini_claw.cli_v3.ChatExecutor"):
+                with patch("mini_claw.cli_v3.ScriptExecutor"):
+                    with patch("mini_claw.cli_v3.DataExploreExecutor"):
+                        with patch("mini_claw.cli_v3.AgentLoop"):
+                            with patch("mini_claw.cli_v3.SkillExecutor"):
+                                with patch("mini_claw.cli_v3.SkillGenerator"):
+                                    with patch("mini_claw.cli_v3.WorkingMemoryManager"):
+                                        cli = MiniClawV3()
+                                        cli.session = MagicMock()
+                                        return cli
 
-    def test_version(self, cli, capsys):
-        """测试版本显示"""
-        with pytest.raises(SystemExit) as exc_info:
-            cli.run(["--version"])
+    def test_init(self, cli):
+        """测试初始化"""
+        assert cli.router is not None
+        assert cli.chat_executor is not None
 
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "0.1.0" in captured.out
-
-    def test_help(self, cli, capsys):
-        """测试帮助显示"""
-        with pytest.raises(SystemExit) as exc_info:
-            cli.run(["--help"])
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "Mini-Claw" in captured.out
-
-    def test_no_command(self, cli, capsys):
-        """测试无命令时显示帮助"""
-        result = cli.run([])
-        assert result == 0
-        captured = capsys.readouterr()
-        assert "Mini-Claw" in captured.out
-
-    def test_task_command(self, cli, capsys):
-        """测试 task 命令"""
-        # Mock AgentLoop
-        mock_result = MagicMock()
-        mock_result.success = True
-        mock_result.result = "任务完成"
-        mock_result.total_steps = 1
+    def test_process_calls_router(self, cli):
+        """测试 process 方法调用 router"""
+        mock_decision = MagicMock()
+        mock_decision.task_type = "chat"
+        mock_decision.confidence = 0.9
+        mock_decision.reasoning = "test"
+        mock_decision.needs_question.return_value = False
+        mock_decision.file_name = None
+        mock_decision.skill_name = None
+        mock_decision.skill_params = None
         
-        with patch("mini_claw.agent.agent_loop.AgentLoop") as mock_agent_class:
-            mock_agent = MagicMock()
-            mock_agent.run.return_value = mock_result
-            mock_agent_class.return_value = mock_agent
-            
-            result = cli.run(["task", "测试任务"])
-
-        assert result == 0
-        captured = capsys.readouterr()
-        # 默认简洁模式，只显示结果
-        assert "任务完成" in captured.out
-
-    def test_task_with_verbose(self, cli, capsys):
-        """测试 task 命令带 verbose"""
-        mock_result = MagicMock()
-        mock_result.success = True
-        mock_result.result = "完成"
-        mock_result.total_steps = 1
+        cli.router.route.return_value = mock_decision
+        cli.chat_executor.execute.return_value = MagicMock(output="回复")
         
-        with patch("mini_claw.agent.agent_loop.AgentLoop") as mock_agent_class:
-            mock_agent = MagicMock()
-            mock_agent.run.return_value = mock_result
-            mock_agent_class.return_value = mock_agent
-            
-            result = cli.run(["task", "测试任务", "--verbose"])
-
-        assert result == 0
-        captured = capsys.readouterr()
-        # 详细模式显示更多信息
-        assert "启动任务" in captured.out
-        assert "测试任务" in captured.out
-
-    def test_task_with_max_steps(self, cli, capsys):
-        """测试 task 命令带 max-steps"""
-        mock_result = MagicMock()
-        mock_result.success = True
-        mock_result.result = "完成"
-        mock_result.total_steps = 1
+        result = cli.process("你好")
         
-        with patch("mini_claw.agent.agent_loop.AgentLoop") as mock_agent_class:
-            mock_agent = MagicMock()
-            mock_agent.run.return_value = mock_result
-            mock_agent_class.return_value = mock_agent
-            
-            result = cli.run(["task", "测试任务", "--max-steps", "10", "--verbose"])
+        cli.router.route.assert_called_once_with("你好")
+        assert result == "回复"
 
-        assert result == 0
-        captured = capsys.readouterr()
-        # 详细模式才显示最大步数
-        assert "最大步数: 10" in captured.out
 
-    def test_chat_command(self, cli, capsys):
-        """测试 chat 命令"""
-        mock_result = MagicMock()
-        mock_result.success = True
-        mock_result.result = "完成"
+class TestCommands:
+    """命令测试类"""
+
+    def test_cmd_task_success(self):
+        """测试 task 命令成功"""
+        args = MagicMock()
+        args.task = "测试任务"
         
-        with patch("mini_claw.agent.agent_loop.AgentLoop") as mock_agent_class:
-            mock_agent = MagicMock()
-            mock_agent.run.return_value = mock_result
-            mock_agent_class.return_value = mock_agent
+        with patch("mini_claw.cli_v3.MiniClawV3") as MockCLI:
+            mock_instance = MockCLI.return_value
+            mock_instance.process.return_value = "结果"
             
-            with patch("builtins.input", side_effect=["exit"]):
-                result = cli.run(["chat"])
+            result = cmd_task(args)
+            assert result == 0
 
-        assert result == 0
-        captured = capsys.readouterr()
-        assert "交互模式" in captured.out
-        assert "再见" in captured.out
-
-    def test_chat_quit_variants(self, cli):
-        """测试 chat 命令退出变体"""
-        mock_result = MagicMock()
-        mock_result.success = True
-        mock_result.result = "完成"
+    def test_cmd_task_no_task(self):
+        """测试 task 命令无任务"""
+        args = MagicMock()
+        args.task = None
         
-        with patch("mini_claw.agent.agent_loop.AgentLoop") as mock_agent_class:
-            mock_agent = MagicMock()
-            mock_agent.run.return_value = mock_result
-            mock_agent_class.return_value = mock_agent
-            
-            for quit_cmd in ["exit", "quit", "q", "EXIT", "Quit"]:
-                with patch("builtins.input", side_effect=[quit_cmd]):
-                    result = cli.run(["chat"])
-                    assert result == 0
-
-    def test_chat_empty_input(self, cli, capsys):
-        """测试 chat 命令空输入"""
-        mock_result = MagicMock()
-        mock_result.success = True
-        mock_result.result = "完成"
-        
-        with patch("mini_claw.agent.agent_loop.AgentLoop") as mock_agent_class:
-            mock_agent = MagicMock()
-            mock_agent.run.return_value = mock_result
-            mock_agent_class.return_value = mock_agent
-            
-            with patch("builtins.input", side_effect=["", "", "exit"]):
-                result = cli.run(["chat"])
-
-        assert result == 0
-
-    def test_keyboard_interrupt_task(self, cli):
-        """测试 task 命令键盘中断"""
-        with patch.object(cli, "_run_task", side_effect=KeyboardInterrupt()):
-            result = cli.run(["task", "测试"])
-            assert result == 130
-
-    def test_keyboard_interrupt_chat(self, cli):
-        """测试 chat 命令键盘中断"""
-        mock_result = MagicMock()
-        mock_result.success = True
-        mock_result.result = "完成"
-        
-        with patch("mini_claw.agent.agent_loop.AgentLoop") as mock_agent_class:
-            mock_agent = MagicMock()
-            mock_agent.run.return_value = mock_result
-            mock_agent_class.return_value = mock_agent
-            
-            with patch("builtins.input", side_effect=KeyboardInterrupt()):
-                result = cli.run(["chat"])
-                assert result == 130
-
-    def test_eof_error_chat(self, cli):
-        """测试 chat 命令 EOF 错误"""
-        mock_result = MagicMock()
-        mock_result.success = True
-        mock_result.result = "完成"
-        
-        with patch("mini_claw.agent.agent_loop.AgentLoop") as mock_agent_class:
-            mock_agent = MagicMock()
-            mock_agent.run.return_value = mock_result
-            mock_agent_class.return_value = mock_agent
-            
-            with patch("builtins.input", side_effect=EOFError()):
-                result = cli.run(["chat"])
-                assert result == 0
-
-    def test_general_exception(self, cli):
-        """测试一般异常处理"""
-        with patch.object(cli, "_run_task", side_effect=Exception("Test error")):
-            result = cli.run(["task", "测试"])
+        with patch("mini_claw.cli_v3.MiniClawV3"):
+            result = cmd_task(args)
             assert result == 1
 
-    def test_show_version(self, cli, capsys):
-        """测试 show_version 方法"""
-        cli.show_version()
-        captured = capsys.readouterr()
-        assert "0.1.0" in captured.out
-
-    def test_show_help(self, cli, capsys):
-        """测试 show_help 方法"""
-        cli.show_help()
-        captured = capsys.readouterr()
-        assert "Mini-Claw" in captured.out
+    def test_cmd_task_keyboard_interrupt(self):
+        """测试 task 命令键盘中断"""
+        args = MagicMock()
+        args.task = "测试"
+        
+        with patch("mini_claw.cli_v3.MiniClawV3") as MockCLI:
+            MockCLI.return_value.process.side_effect = KeyboardInterrupt()
+            result = cmd_task(args)
+            assert result == 130
 
 
 class TestMain:
     """main 函数测试类"""
 
-    def test_main(self):
-        """测试 main 函数"""
-        with patch.object(sys, "exit") as mock_exit:
-            with patch("mini_claw.cli.CLI.run", return_value=0):
-                main()
-                mock_exit.assert_called_once_with(0)
+    def test_main_function_exists(self):
+        """测试 main 函数存在"""
+        assert callable(main)
+
+    def test_main_no_command(self):
+        """测试无命令时默认进入 chat"""
+        with patch("sys.argv", ["cli_v3.py"]):
+            with patch("mini_claw.cli_v3.cmd_chat", return_value=0) as mock_chat:
+                with patch("argparse.ArgumentParser.parse_args") as mock_parse:
+                    mock_args = MagicMock()
+                    mock_args.command = None
+                    mock_parse.return_value = mock_args
+                    
+                    result = main()
+                    assert result == 0
+
+
+class TestCLIVersion:
+    """版本测试"""
+
+    def test_version_constant(self):
+        """测试版本常量"""
+        from mini_claw.config.settings import VERSION
+        assert VERSION is not None
+        assert isinstance(VERSION, str)

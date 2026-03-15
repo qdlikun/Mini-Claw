@@ -7,11 +7,25 @@ from pathlib import Path
 # 项目根目录
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 
+# 加载 .env 文件
+ENV_FILE = PROJECT_ROOT / ".env"
+if ENV_FILE.exists():
+    with open(ENV_FILE, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                os.environ.setdefault(key.strip(), value.strip())
+
+# 版本
+VERSION = "0.1.0"
+
 # Workspace 目录
 WORKSPACE_DIR = PROJECT_ROOT / "workspace"
 DATA_DIR = WORKSPACE_DIR / "data"
 OUTPUT_DIR = WORKSPACE_DIR / "output"
 TEMP_CODE_DIR = WORKSPACE_DIR / "temp_code"
+SKILLS_DIR = WORKSPACE_DIR / "skills"
 
 # 任务和日志目录
 TASKS_DIR = PROJECT_ROOT / "tasks"

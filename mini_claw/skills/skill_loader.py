@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Any
 
-from mini_claw.config.settings import WORKSPACE_DIR
+from mini_claw.config.settings import SKILLS_DIR, WORKSPACE_DIR
 
 
 @dataclass
@@ -52,12 +52,10 @@ class SkillLoader:
         """初始化 Skill 加载器
         
         Args:
-            skills_dir: Skill 目录，默认使用项目根目录下的 skills/
+            skills_dir: Skill 目录，默认使用 workspace/skills/
         """
         if skills_dir is None:
-            # 从项目根目录找到 skills 目录
-            project_root = Path(__file__).parent.parent.parent
-            self.skills_dir = project_root / "skills"
+            self.skills_dir = SKILLS_DIR
         else:
             self.skills_dir = Path(skills_dir)
         
@@ -88,14 +86,16 @@ class SkillLoader:
             Skill 对象，如果无效返回 None
         """
         skill_md = skill_path / "skill.md"
+        skill_json = skill_path / "skill.json"
         run_py = skill_path / "run.py"
         
-        # 检查必需文件
-        if not skill_md.exists():
+        # 优先解析 skill.md，其次 skill.json
+        if skill_md.exists():
+            metadata = self._parse_skill_md(skill_md)
+        elif skill_json.exists():
+            metadata = self._parse_skill_json(skill_json)
+        else:
             return None
-        
-        # 解析 skill.md
-        metadata = self._parse_skill_md(skill_md)
         
         if not metadata.get("name"):
             return None
@@ -103,10 +103,41 @@ class SkillLoader:
         return Skill(
             name=metadata["name"],
             description=metadata.get("description", ""),
-            when_to_use=metadata.get("when_to_use", ""),
+            when_to_use=metadata.get("when_to_use", metadata.get("when_to_use", "")),
             path=skill_path,
             parameters=metadata.get("parameters", {}),
         )
+    
+    def _parse_skill_json(self, skill_json: Path) -> Dict[str, Any]:
+        """解析 skill.json 文件
+        
+        Args:
+            skill_json: skill.json 文件路径
+            
+        Returns:
+            解析后的元数据
+        """
+        with open(skill_json, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        
+        # 将 inputs 列表转换为字典格式
+        parameters = {}
+        inputs = data.get("inputs", [])
+        if isinstance(inputs, list):
+            for item in inputs:
+                if isinstance(item, str):
+                    parameters[item] = ""
+                elif isinstance(item, dict) and "name" in item:
+                    parameters[item["name"]] = item.get("description", "")
+        elif isinstance(inputs, dict):
+            parameters = inputs
+        
+        return {
+            "name": data.get("name", ""),
+            "description": data.get("description", ""),
+            "when_to_use": data.get("when_to_use", data.get("description", "")),
+            "parameters": parameters
+        }
     
     def _parse_skill_md(self, skill_md: Path) -> Dict[str, Any]:
         """解析 skill.md 文件

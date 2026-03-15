@@ -61,6 +61,15 @@ class TaskSummary:
         }
 
 
+@dataclass
+class MemorySummary:
+    """记忆摘要"""
+    total_steps: int
+    summarized_steps: int
+    key_findings: List[str] = field(default_factory=list)
+    key_actions: List[str] = field(default_factory=list)
+
+
 class MemoryManager:
     """记忆管理器
     
@@ -81,6 +90,9 @@ class MemoryManager:
         self.task_summary: Optional[TaskSummary] = None
         self.knowledge: Dict[str, str] = {}
         self.current_step_number = 0
+        
+        self.memory_summary: Optional[MemorySummary] = None
+        self.summarized_count = 0
     
     def add_step(
         self,
@@ -117,9 +129,95 @@ class MemoryManager:
         
         # 保持短期记忆限制
         if len(self.steps) > self.short_term_limit:
-            self.steps.pop(0)
+            self._compress_old_steps()
         
         return step
+    
+    def _compress_old_steps(self) -> None:
+        """压缩旧步骤为摘要"""
+        steps_to_compress = len(self.steps) - self.short_term_limit
+        if steps_to_compress <= 0:
+            return
+        
+        compressed_steps = self.steps[:steps_to_compress]
+        self.steps = self.steps[steps_to_compress:]
+        
+        key_findings = []
+        key_actions = []
+        
+        for step in compressed_steps:
+            if step.action not in ["REFLECT", "ASK_USER", "LOOP_DETECTED"]:
+                action_desc = step.action
+                if step.args:
+                    key_args = {k: v for k, v in step.args.items()
+                               if k in ["path", "file", "command"] and len(str(v)) < 50}
+                    if key_args:
+                        action_desc += f"({key_args})"
+                key_actions.append(action_desc)
+            
+            if step.observation and len(step.observation) > 20:
+                finding = step.observation[:100].replace("\n", " ").strip()
+                if finding and finding not in key_findings:
+                    key_findings.append(finding)
+        
+        if self.memory_summary:
+            self.memory_summary.key_findings.extend(key_findings[:3])
+            self.memory_summary.key_actions.extend(key_actions[:5])
+            self.memory_summary.summarized_steps += steps_to_compress
+        else:
+            self.memory_summary = MemorySummary(
+                total_steps=self.current_step_number,
+                summarized_steps=steps_to_compress,
+                key_findings=key_findings[:5],
+                key_actions=key_actions[:10]
+            )
+        
+        self.summarized_count += steps_to_compress
+    
+    def get_prompt_context(self, goal: str = "") -> str:
+        """获取用于 Prompt 的上下文（包含摘要）
+        
+        Args:
+            goal: 当前任务目标
+            
+        Returns:
+            格式化的上下文文本
+        """
+        lines = []
+        
+        if self.memory_summary:
+            lines.append("## 历史摘要")
+            lines.append(f"已执行 {self.memory_summary.summarized_steps} 步，以下是关键信息：")
+            
+            if self.memory_summary.key_actions:
+                lines.append("\n已完成的操作：")
+                for action in self.memory_summary.key_actions[-5:]:
+                    lines.append(f"  - {action}")
+            
+            if self.memory_summary.key_findings:
+                lines.append("\n关键发现：")
+                for finding in self.memory_summary.key_findings[-3:]:
+                    lines.append(f"  - {finding}")
+            
+            lines.append("")
+        
+        if self.steps:
+            lines.append("## 最近执行记录")
+            for step in self.steps:
+                lines.append(f"\n步骤 {step.step_number}:")
+                if step.thought:
+                    lines.append(f"  思考: {step.thought[:100]}...")
+                lines.append(f"  动作: {step.action}")
+                if step.observation:
+                    obs = step.observation[:200]
+                    if len(step.observation) > 200:
+                        obs += "..."
+                    lines.append(f"  结果: {obs}")
+        
+        if goal:
+            lines.append(f"\n## 当前目标\n{goal}")
+        
+        return "\n".join(lines)
     
     def get_recent_steps(self, n: Optional[int] = None) -> List[StepRecord]:
         """获取最近的步骤记录

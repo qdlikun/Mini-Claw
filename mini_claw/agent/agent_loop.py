@@ -5,20 +5,25 @@ THOUGHT → ACTION → OBSERVE → (循环或结束)
 """
 
 import json
+import time
 from dataclasses import dataclass
 from typing import Optional, Dict, Any, Callable
 
-from mini_claw.config.settings import MAX_STEPS, DEEPSEEK_API_KEY, WORKSPACE_DIR
+from mini_claw.config.settings import MAX_STEPS, DEEPSEEK_API_KEY, WORKSPACE_DIR, LOGS_DIR
 from mini_claw.llm.deepseek_client import DeepSeekClient, DeepSeekError
 from mini_claw.agent.protocol_parser import ProtocolParser, ParsedStep
 from mini_claw.agent.prompt_builder import PromptBuilder
 from mini_claw.agent.task_analyzer import TaskAnalyzer
 from mini_claw.agent.pattern_matcher import TaskPatternMatcher
+from mini_claw.agent.loop_detector import LoopDetector
 from mini_claw.memory.memory_manager import MemoryManager
 from mini_claw.tools.workspace_tools import WorkspaceTools
 from mini_claw.tools.file_tools import FileTools
 from mini_claw.tools.python_executor import PythonExecutor
 from mini_claw.tools.shell_executor import ShellExecutor
+from mini_claw.tools.tool_registry import ToolRegistry, ToolDefinition, ToolSchema
+from mini_claw.tools.base import to_observation, ToolResult, ToolErrorType
+from mini_claw.utils.trace_logger import TraceLogger
 
 
 @dataclass
@@ -72,7 +77,14 @@ class AgentLoop:
         self.python_executor = PythonExecutor(workspace_dir=WORKSPACE_DIR)
         self.shell_executor = ShellExecutor()
         
-        # 工具映射
+        # 初始化 ToolRegistry
+        self.tool_registry = ToolRegistry()
+        self._register_tools()
+        
+        # 初始化 TraceLogger
+        self.trace_logger = TraceLogger(output_dir=str(LOGS_DIR / "traces"))
+        
+        # 工具映射（保留用于向后兼容）
         self.action_handlers: Dict[str, Callable] = {
             "WORKSPACE_TREE": self._handle_workspace_tree,
             "FILE_READ": self._handle_file_read,
@@ -90,6 +102,109 @@ class AgentLoop:
             shell_executor=self.shell_executor,
             action_handlers=self.action_handlers
         )
+        
+        # 初始化循环检测器
+        self.loop_detector = LoopDetector(max_repeat=4, history_size=10)
+    
+    def _register_tools(self):
+        """注册所有工具到 ToolRegistry"""
+        self.tool_registry.register(ToolDefinition(
+            name="WORKSPACE_TREE",
+            description="查看 workspace 目录结构",
+            parameters=[
+                ToolSchema(name="path", type="string", description="目录路径（可选）", required=False, default="")
+            ],
+            handler=self._handle_workspace_tree,
+            examples=['{"path": ""}', '{"path": "data"}'],
+            category="file"
+        ))
+        
+        self.tool_registry.register(ToolDefinition(
+            name="FILE_READ",
+            description="读取文件内容",
+            parameters=[
+                ToolSchema(name="path", type="string", description="文件路径", required=True)
+            ],
+            handler=self._handle_file_read,
+            examples=['{"path": "data/test.txt"}'],
+            category="file"
+        ))
+        
+        self.tool_registry.register(ToolDefinition(
+            name="FILE_WRITE",
+            description="写入文件内容",
+            parameters=[
+                ToolSchema(name="path", type="string", description="文件路径", required=True),
+                ToolSchema(name="content", type="string", description="文件内容", required=True)
+            ],
+            handler=self._handle_file_write,
+            examples=['{"path": "output/result.txt", "content": "Hello World"}'],
+            category="file"
+        ))
+        
+        self.tool_registry.register(ToolDefinition(
+            name="PYTHON_EXEC",
+            description="执行 Python 代码",
+            parameters=[
+                ToolSchema(name="code", type="string", description="Python 代码字符串", required=True)
+            ],
+            handler=self._handle_python_exec,
+            examples=['{"code": "print(1+1)"}'],
+            category="execution"
+        ))
+        
+        self.tool_registry.register(ToolDefinition(
+            name="SHELL_EXEC",
+            description="执行 Shell 命令",
+            parameters=[
+                ToolSchema(name="command", type="string", description="命令字符串", required=True)
+            ],
+            handler=self._handle_shell_exec,
+            examples=['{"command": "dir /s /b"}'],
+            category="execution"
+        ))
+        
+        self.tool_registry.register(ToolDefinition(
+            name="ASK_USER",
+            description="向用户询问信息",
+            parameters=[
+                ToolSchema(name="question", type="string", description="问题内容", required=True)
+            ],
+            handler=self._handle_ask_user,
+            examples=['{"question": "请提供 API Key"}'],
+            category="interaction"
+        ))
+        
+        self.tool_registry.register(ToolDefinition(
+            name="REFLECT",
+            description="总结执行进展",
+            parameters=[],
+            handler=self._handle_reflect,
+            examples=['{}'],
+            category="meta"
+        ))
+        
+        self.tool_registry.register(ToolDefinition(
+            name="DONE",
+            description="任务完成",
+            parameters=[
+                ToolSchema(name="result", type="string", description="最终结果描述", required=False, default="任务完成")
+            ],
+            handler=self._handle_done,
+            examples=['{"result": "任务已完成"}'],
+            category="meta"
+        ))
+        
+        self.tool_registry.register(ToolDefinition(
+            name="BATCH_EXEC",
+            description="批量执行多个操作步骤",
+            parameters=[
+                ToolSchema(name="steps", type="array", description="操作步骤列表", required=True)
+            ],
+            handler=self._handle_batch_exec,
+            examples=['{"steps": [{"action": "WORKSPACE_TREE", "args": {"path": ""}}]}'],
+            category="execution"
+        ))
     
     def run(self, goal: str) -> TaskResult:
         """运行任务
@@ -107,8 +222,10 @@ class AgentLoop:
         else:
             print(f"🚀 {goal}")
         
+        # 启动追踪会话
+        self.trace_logger.start_session(task=goal)
+        
         # 1. 先尝试模板匹配（最快路径，0 LLM 调用）
-        import time
         start_time = time.time()
         
         template_result = self.pattern_matcher.match_and_execute(goal)
@@ -118,6 +235,17 @@ class AgentLoop:
                 print(f"⚡ 使用模板匹配执行: {elapsed:.2f}秒")
             else:
                 print(f"⚡ 快速完成 ({elapsed:.2f}秒)")
+            
+            # 记录追踪
+            self.trace_logger.log_step(
+                thought="使用模板匹配快速执行",
+                action="TEMPLATE_MATCH",
+                args={"goal": goal},
+                observation=template_result.result,
+                success=template_result.success
+            )
+            self.trace_logger.end_session(success=template_result.success, result=template_result.result)
+            
             return TaskResult(
                 success=template_result.success,
                 result=template_result.result,
@@ -142,6 +270,8 @@ class AgentLoop:
         
         # 获取系统 Prompt
         system_prompt = self.prompt_builder.build_system_prompt()
+        
+        final_result = None
         
         while self.current_step < self.max_steps:
             self.current_step += 1
@@ -180,6 +310,38 @@ class AgentLoop:
                 if self.verbose:
                     print(f"🎯 动作: {parsed_step.action}")
                 
+                # 循环检测
+                is_loop, loop_event = self.loop_detector.check(
+                    action=parsed_step.action,
+                    args=parsed_step.args,
+                    current_step=self.current_step
+                )
+                
+                if is_loop:
+                    intervention_prompt = self.loop_detector.get_intervention_prompt(loop_event)
+                    print(f"\n⚠️ {intervention_prompt}")
+                    
+                    self.memory.add_step(
+                        thought="系统检测到循环，需要重新规划",
+                        action="LOOP_DETECTED",
+                        args={"original_action": parsed_step.action, "count": loop_event.count},
+                        expect="重新思考任务",
+                        observation=intervention_prompt,
+                    )
+                    
+                    # 记录追踪
+                    self.trace_logger.log_step(
+                        thought="系统检测到循环",
+                        action="LOOP_DETECTED",
+                        args={"original_action": parsed_step.action},
+                        observation=intervention_prompt,
+                        success=False
+                    )
+                    
+                    reflection = self._generate_reflection()
+                    self.memory.store_knowledge("loop_intervention", reflection)
+                    continue
+                
                 # 执行动作
                 observation = self._execute_action(parsed_step)
                 
@@ -192,13 +354,25 @@ class AgentLoop:
                     observation=observation,
                 )
                 
+                # 记录追踪
+                self.trace_logger.log_step(
+                    thought=parsed_step.thought,
+                    action=parsed_step.action,
+                    args=parsed_step.args,
+                    observation=observation,
+                    success=True,
+                    expect=parsed_step.expect
+                )
+                
                 # 检查是否完成
                 if parsed_step.action == "DONE":
                     if self.verbose:
                         print(f"\n✅ 任务完成！")
+                    final_result = parsed_step.args.get("result", "任务完成")
+                    self.trace_logger.end_session(success=True, result=final_result)
                     return TaskResult(
                         success=True,
-                        result=parsed_step.args.get("result", "任务完成"),
+                        result=final_result,
                         total_steps=self.current_step,
                     )
                 
@@ -215,6 +389,16 @@ class AgentLoop:
                     observation=error_msg,
                 )
                 
+                # 记录追踪
+                self.trace_logger.log_step(
+                    thought="",
+                    action="ERROR",
+                    args={"error": str(e)},
+                    observation=error_msg,
+                    success=False
+                )
+                self.trace_logger.end_session(success=False, result=error_msg)
+                
                 return TaskResult(
                     success=False,
                     result="",
@@ -225,11 +409,13 @@ class AgentLoop:
         # 达到最大步数
         if self.verbose:
             print(f"\n⏹️ 达到最大步数限制 ({self.max_steps})")
+        error_msg = f"达到最大步数限制 ({self.max_steps})"
+        self.trace_logger.end_session(success=False, result=error_msg)
         return TaskResult(
             success=False,
             result="",
             total_steps=self.current_step,
-            error=f"达到最大步数限制 ({self.max_steps})",
+            error=error_msg,
         )
     
     def _execute_action(self, step: ParsedStep) -> str:
@@ -244,56 +430,95 @@ class AgentLoop:
         handler = self.action_handlers.get(step.action)
         
         if not handler:
-            return f"未知动作: {step.action}"
+            return to_observation(ToolResult.failure(
+                error=f"未知动作: {step.action}",
+                error_type=ToolErrorType.UNKNOWN
+            ))
         
         try:
-            return handler(step.args)
+            result = handler(step.args)
+            return to_observation(result)
         except Exception as e:
-            return f"执行失败: {e}"
+            return to_observation(ToolResult.failure(
+                error=str(e),
+                error_type=ToolErrorType.EXECUTION_ERROR
+            ))
     
-    def _handle_workspace_tree(self, args: Dict[str, Any]) -> str:
+    def _handle_workspace_tree(self, args: Dict[str, Any]) -> ToolResult:
         """处理 workspace_tree 动作"""
         path = args.get("path", "")
         
         try:
             tree = self.workspace_tools.tree(path)
-            return json.dumps(tree, ensure_ascii=False, indent=2)
+            return ToolResult.success(
+                output=json.dumps(tree, ensure_ascii=False, indent=2),
+                metadata={"path": path}
+            )
         except Exception as e:
-            return f"错误: {e}"
+            return ToolResult.failure(
+                error=str(e),
+                error_type=ToolErrorType.EXECUTION_ERROR
+            )
     
-    def _handle_file_read(self, args: Dict[str, Any]) -> str:
+    def _handle_file_read(self, args: Dict[str, Any]) -> ToolResult:
         """处理 file_read 动作"""
         path = args.get("path", "")
         
         if not path:
-            return "错误: 未指定文件路径"
+            return ToolResult.failure(
+                error="未指定文件路径",
+                error_type=ToolErrorType.INVALID_ARGS
+            )
         
         try:
             content = self.file_tools.read(path)
-            return content
+            return ToolResult.success(
+                output=content,
+                metadata={"path": path}
+            )
+        except FileNotFoundError:
+            return ToolResult.failure(
+                error=f"文件不存在: {path}",
+                error_type=ToolErrorType.NOT_FOUND
+            )
         except Exception as e:
-            return f"错误: {e}"
+            return ToolResult.failure(
+                error=str(e),
+                error_type=ToolErrorType.EXECUTION_ERROR
+            )
     
-    def _handle_file_write(self, args: Dict[str, Any]) -> str:
+    def _handle_file_write(self, args: Dict[str, Any]) -> ToolResult:
         """处理 file_write 动作"""
         path = args.get("path", "")
         content = args.get("content", "")
         
         if not path:
-            return "错误: 未指定文件路径"
+            return ToolResult.failure(
+                error="未指定文件路径",
+                error_type=ToolErrorType.INVALID_ARGS
+            )
         
         try:
             self.file_tools.write(path, content)
-            return f"文件已写入: {path}"
+            return ToolResult.success(
+                output=f"文件已写入: {path}",
+                metadata={"path": path, "size": len(content)}
+            )
         except Exception as e:
-            return f"错误: {e}"
+            return ToolResult.failure(
+                error=str(e),
+                error_type=ToolErrorType.EXECUTION_ERROR
+            )
     
-    def _handle_python_exec(self, args: Dict[str, Any]) -> str:
+    def _handle_python_exec(self, args: Dict[str, Any]) -> ToolResult:
         """处理 python_exec 动作"""
         code = args.get("code", "")
         
         if not code:
-            return "错误: 未提供代码"
+            return ToolResult.failure(
+                error="未提供代码",
+                error_type=ToolErrorType.INVALID_ARGS
+            )
         
         try:
             result = self.python_executor.execute(code)
@@ -304,16 +529,25 @@ class AgentLoop:
             if result.stderr:
                 output.append(f"错误输出:\n{result.stderr}")
             
-            return "\n".join(output) if output else "执行完成（无输出）"
+            return ToolResult.success(
+                output="\n".join(output) if output else "执行完成（无输出）",
+                metadata={"returncode": result.returncode}
+            )
         except Exception as e:
-            return f"错误: {e}"
+            return ToolResult.failure(
+                error=str(e),
+                error_type=ToolErrorType.EXECUTION_ERROR
+            )
     
-    def _handle_shell_exec(self, args: Dict[str, Any]) -> str:
+    def _handle_shell_exec(self, args: Dict[str, Any]) -> ToolResult:
         """处理 shell_exec 动作"""
         command = args.get("command", "")
         
         if not command:
-            return "错误: 未提供命令"
+            return ToolResult.failure(
+                error="未提供命令",
+                error_type=ToolErrorType.INVALID_ARGS
+            )
         
         try:
             result = self.shell_executor.execute(command)
@@ -324,33 +558,47 @@ class AgentLoop:
             if result.stderr:
                 output.append(f"错误输出:\n{result.stderr}")
             
-            return "\n".join(output) if output else "执行完成（无输出）"
+            return ToolResult.success(
+                output="\n".join(output) if output else "执行完成（无输出）",
+                metadata={"returncode": result.returncode, "command": command}
+            )
         except Exception as e:
-            return f"错误: {e}"
+            return ToolResult.failure(
+                error=str(e),
+                error_type=ToolErrorType.EXECUTION_ERROR
+            )
     
-    def _handle_ask_user(self, args: Dict[str, Any]) -> str:
+    def _handle_ask_user(self, args: Dict[str, Any]) -> ToolResult:
         """处理 ask_user 动作"""
         question = args.get("question", "")
         
         if not question:
-            return "错误: 未提供问题"
+            return ToolResult.failure(
+                error="未提供问题",
+                error_type=ToolErrorType.INVALID_ARGS
+            )
         
         print(f"\n❓ {question}")
         answer = input("👤 你的回答: ")
-        return f"用户回答: {answer}"
+        return ToolResult.success(
+            output=f"用户回答: {answer}",
+            metadata={"question": question}
+        )
     
-    def _handle_reflect(self, args: Dict[str, Any]) -> str:
+    def _handle_reflect(self, args: Dict[str, Any]) -> ToolResult:
         """处理 reflect 动作"""
-        # 生成执行总结
         summary = self._generate_reflection()
-        return summary
+        return ToolResult.success(output=summary)
     
-    def _handle_done(self, args: Dict[str, Any]) -> str:
+    def _handle_done(self, args: Dict[str, Any]) -> ToolResult:
         """处理 DONE 动作"""
         result = args.get("result", "任务完成")
-        return f"任务完成: {result}"
+        return ToolResult.success(
+            output=f"任务完成: {result}",
+            metadata={"final": True}
+        )
 
-    def _handle_batch_exec(self, args: Dict[str, Any]) -> str:
+    def _handle_batch_exec(self, args: Dict[str, Any]) -> ToolResult:
         """处理 BATCH_EXEC 动作 - 批量执行多个操作
 
         Args:
@@ -367,9 +615,13 @@ class AgentLoop:
         steps = args.get("steps", [])
 
         if not steps:
-            return "错误: 没有提供执行步骤"
+            return ToolResult.failure(
+                error="没有提供执行步骤",
+                error_type=ToolErrorType.INVALID_ARGS
+            )
 
         results = []
+        success_count = 0
         for i, step in enumerate(steps, 1):
             action = step.get("action")
             step_args = step.get("args", {})
@@ -381,11 +633,19 @@ class AgentLoop:
 
             try:
                 result = handler(step_args)
-                results.append(f"步骤 {i} ({action}): 成功\n{result[:200]}...")
+                if isinstance(result, ToolResult) and result.success:
+                    success_count += 1
+                    results.append(f"步骤 {i} ({action}): 成功\n{result.output[:200]}...")
+                else:
+                    output = result.output if isinstance(result, ToolResult) else str(result)
+                    results.append(f"步骤 {i} ({action}): {output[:200]}...")
             except Exception as e:
                 results.append(f"步骤 {i} ({action}): 失败 - {e}")
 
-        return "\n\n".join(results)
+        return ToolResult.success(
+            output="\n\n".join(results),
+            metadata={"total": len(steps), "success": success_count}
+        )
 
     def _generate_reflection(self) -> str:
         """生成执行反思"""

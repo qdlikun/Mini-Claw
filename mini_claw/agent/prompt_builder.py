@@ -35,10 +35,10 @@ class PromptBuilder:
 2. BATCH_EXEC 只包含工具调用步骤（如 SHELL_EXEC, WORKSPACE_TREE），不要包含 DONE
 3. BATCH_EXEC 执行完后，直接输出 DONE 结束任务
 4. 只有遇到错误时才能分步重试
-5. 【重要】任务不明确时，必须使用 ask_user 询问用户，禁止猜测执行
+5. 【重要】任务不明确时，必须使用 ASK_USER 询问用户，禁止猜测执行
 
 【任务不明确时的处理】
-当遇到以下情况，立即使用 ask_user：
+当遇到以下情况，立即使用 ASK_USER：
 - 用户说"找找表格"但没指定格式（CSV/Excel/JSON？）
 - 用户说"处理数据"但没说明具体操作
 - 用户说"分析文件"但没指定文件路径
@@ -46,7 +46,7 @@ class PromptBuilder:
 
 正确示例：
 THOUGHT: 用户说"找找表格"，但不清楚是什么格式，需要询问
-ACTION: ask_user
+ACTION: ASK_USER
 ARGS:
 {{
   "question": "您要找什么格式的表格？CSV、Excel 还是其他格式？"
@@ -60,7 +60,7 @@ ACTION: BATCH_EXEC
 ARGS:
 {{
   "steps": [
-    {{"action": "SHELL_EXEC", "args": {{"command": "dir /s /b *.xxx"}}}}
+    {{"action": "SHELL_EXEC", "args": {{"command": "{find_cmd}"}}}}
   ]
 }}
 
@@ -71,6 +71,14 @@ ARGS:
 {{
   "result": "找到X个文件：..."
 }}
+
+【错误处理指南】
+当工具返回错误时：
+1. 分析错误原因（参数错误？文件不存在？权限问题？）
+2. 如果是参数错误，修正参数后重试
+3. 如果是文件不存在，使用 WORKSPACE_TREE 确认路径
+4. 如果连续失败 2 次，使用 ASK_USER 询问用户
+5. 如果无法解决，使用 DONE 说明失败原因
 
 输出格式：
 THOUGHT:
@@ -91,42 +99,45 @@ EXPECT:
 限制：
 - 最大步数: {max_steps}
 - Python超时: 30秒
-- Shell命令: {shell_commands}
+- Shell命令白名单: {shell_commands}
+  * 只有以上命令被允许执行
+  * 其他命令会被拒绝
+  * 如需其他命令，请使用 ASK_USER 询问用户
 """
     
-    # 工具描述模板
+    # 工具描述模板（统一使用大写名称）
     TOOL_DESCRIPTIONS = {
-        "workspace_tree": {
+        "WORKSPACE_TREE": {
             "description": "查看 workspace 目录结构",
             "args": {"path": "目录路径（可选，默认为 workspace 根目录）"},
             "example": '{"path": ""} 或 {"path": "data"}'
         },
-        "file_read": {
+        "FILE_READ": {
             "description": "读取文件内容",
             "args": {"path": "文件路径"},
             "example": '{"path": "data/test.txt"}'
         },
-        "file_write": {
+        "FILE_WRITE": {
             "description": "写入文件内容",
             "args": {"path": "文件路径", "content": "文件内容"},
             "example": '{"path": "output/result.txt", "content": "Hello World"}'
         },
-        "python_exec": {
+        "PYTHON_EXEC": {
             "description": "执行 Python 代码",
             "args": {"code": "Python 代码字符串"},
             "example": '{"code": "print(1+1)"}'
         },
-        "shell_exec": {
-            "description": "执行 Shell 命令",
+        "SHELL_EXEC": {
+            "description": "执行 Shell 命令（仅限白名单命令）",
             "args": {"command": "命令字符串"},
-            "example": '{"command": "dir /s /b"}'
+            "example": '{"command": "dir /s /b"} 或 {"command": "find . -name *.txt"}'
         },
-        "ask_user": {
+        "ASK_USER": {
             "description": "向用户询问信息。使用后会等待用户输入，用户回答会作为 OBSERVE 返回",
             "args": {"question": "问题内容"},
             "example": '{"question": "请提供 API Key"}'
         },
-        "reflect": {
+        "REFLECT": {
             "description": "总结执行进展",
             "args": {},
             "example": '{}'
@@ -139,7 +150,7 @@ EXPECT:
         "BATCH_EXEC": {
             "description": "【批量执行】一次性规划多个操作步骤，系统会按顺序执行所有步骤并返回结果。适用于需要多步协作的任务",
             "args": {"steps": "操作步骤列表，每个步骤包含 action 和 args"},
-            "example": '{"steps": [{"action": "WORKSPACE_TREE", "args": {"path": ""}}, {"action": "WORKSPACE_TREE", "args": {"path": "data"}}]}'
+            "example": '{"steps": [{"action": "WORKSPACE_TREE", "args": {"path": ""}}, {"action": "FILE_READ", "args": {"path": "data/test.txt"}}]}'
         },
     }
     
@@ -153,8 +164,10 @@ EXPECT:
         # 根据操作系统获取允许的 shell 命令
         if IS_WINDOWS:
             self.shell_commands = "python, pip, ls, cat, grep, dir, findstr"
+            self.find_cmd = "dir /s /b *.xxx"
         else:
             self.shell_commands = "python, pip, ls, cat, grep, find, pwd, echo"
+            self.find_cmd = "find . -name '*.xxx'"
     
     def build_system_prompt(self) -> str:
         """构建系统 Prompt
@@ -169,6 +182,7 @@ EXPECT:
             max_steps=self.max_steps,
             memory_limit=SHORT_TERM_MEMORY_LIMIT,
             shell_commands=self.shell_commands,
+            find_cmd=self.find_cmd,
         )
     
     def build_task_prompt(self, goal: str, memory: Optional[MemoryManager] = None) -> str:
@@ -188,23 +202,16 @@ EXPECT:
             "",
         ]
         
-        # 添加历史记录
-        if memory and memory.steps:
-            lines.extend([
-                "## 执行历史",
-                "",
-                memory.format_recent_steps(),
-                "",
-            ])
-        
-        # 添加知识
-        if memory and memory.knowledge:
-            lines.extend([
-                "## 已积累的知识",
-                "",
-                memory.format_knowledge(),
-                "",
-            ])
+        # 使用 get_prompt_context 获取上下文
+        if memory:
+            context = memory.get_prompt_context(goal)
+            if context:
+                lines.extend([
+                    "## 执行上下文",
+                    "",
+                    context,
+                    "",
+                ])
         
         lines.extend([
             "## 当前步骤",
@@ -237,23 +244,12 @@ EXPECT:
             "",
         ]
         
-        # 添加最近的历史记录
-        if memory.steps:
-            lines.extend([
-                "## 最近执行记录",
-                "",
-                memory.format_recent_steps(n=5),
-                "",
-            ])
-        
-        # 添加知识
-        if memory.knowledge:
-            lines.extend([
-                "## 已积累的知识",
-                "",
-                memory.format_knowledge(),
-                "",
-            ])
+        # 使用 get_prompt_context 获取上下文
+        if memory:
+            context = memory.get_prompt_context(goal)
+            if context:
+                lines.append(context)
+                lines.append("")
         
         lines.append("请决定下一步 ACTION。")
         

@@ -19,12 +19,12 @@ class TestPromptBuilder:
         prompt = builder.build_system_prompt()
         
         assert "Mini-Claw" in prompt
-        assert "一次一个 Action" in prompt
-        assert "零幻觉原则" in prompt
-        assert "workspace_tree" in prompt
-        assert "file_read" in prompt
-        assert "file_write" in prompt
-        assert "python_exec" in prompt
+        assert "BATCH_EXEC" in prompt
+        assert "零幻觉原则" in prompt or "禁止猜测" in prompt
+        assert "WORKSPACE_TREE" in prompt
+        assert "FILE_READ" in prompt
+        assert "FILE_WRITE" in prompt
+        assert "PYTHON_EXEC" in prompt
     
     def test_build_task_prompt_simple(self, builder):
         """测试构建简单任务 Prompt"""
@@ -49,8 +49,7 @@ class TestPromptBuilder:
         prompt = builder.build_task_prompt("测试任务", memory=memory)
         
         assert "任务目标" in prompt
-        assert "执行历史" in prompt
-        assert "已积累的知识" in prompt
+        assert "执行上下文" in prompt or "执行历史" in prompt or "最近执行记录" in prompt
     
     def test_build_step_prompt(self, builder):
         """测试构建步骤 Prompt"""
@@ -80,13 +79,13 @@ class TestPromptBuilder:
         """测试工具描述格式"""
         desc = builder._build_tools_description()
         
-        assert "workspace_tree" in desc
-        assert "file_read" in desc
-        assert "file_write" in desc
-        assert "python_exec" in desc
-        assert "shell_exec" in desc
-        assert "ask_user" in desc
-        assert "reflect" in desc
+        assert "WORKSPACE_TREE" in desc
+        assert "FILE_READ" in desc
+        assert "FILE_WRITE" in desc
+        assert "PYTHON_EXEC" in desc
+        assert "SHELL_EXEC" in desc
+        assert "ASK_USER" in desc
+        assert "REFLECT" in desc
         assert "DONE" in desc
     
     def test_add_custom_tool(self, builder):

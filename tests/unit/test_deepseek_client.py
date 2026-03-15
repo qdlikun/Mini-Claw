@@ -28,7 +28,7 @@ class TestDeepSeekClient:
         assert client.api_key == "test-key"
         assert client.model == "deepseek-chat"
         assert client.base_url == "https://api.deepseek.com"
-        assert client.timeout == 60
+        assert client.timeout == 120
         assert client.max_retries == 3
 
     def test_generate_success(self, client):

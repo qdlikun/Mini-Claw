@@ -3,10 +3,29 @@
 识别常见任务模式，直接执行，跳过 LLM 决策
 """
 
+import platform
 import re
 import time
 from typing import Optional, Dict, Any, List
 from dataclasses import dataclass
+
+
+IS_WINDOWS = platform.system() == "Windows"
+
+
+def _get_find_command(extension: str) -> str:
+    """获取跨平台的文件查找命令
+    
+    Args:
+        extension: 文件扩展名（如 csv, txt, py）
+        
+    Returns:
+        对应平台的查找命令
+    """
+    if IS_WINDOWS:
+        return f"dir /s /b *.{extension}"
+    else:
+        return f"find . -name '*.{extension}'"
 
 
 @dataclass
@@ -24,75 +43,71 @@ class TaskPatternMatcher:
     识别常见任务，直接执行，0 LLM 调用
     """
     
-    # 任务模式定义
-    PATTERNS = {
-        # 文件查找类 - CSV
-        r'查找.*?csv': {
-            "type": "shell",
-            "command": "dir /s /b *.csv",
-            "response": "找到CSV文件:\n{result}",
-        },
-        r'搜索.*?csv': {
-            "type": "shell",
-            "command": "dir /s /b *.csv",
-            "response": "找到CSV文件:\n{result}",
-        },
-        
-        # 文件查找类 - TXT
-        r'查找.*?txt': {
-            "type": "shell",
-            "command": "dir /s /b *.txt",
-            "response": "找到TXT文件:\n{result}",
-        },
-        r'搜索.*?txt': {
-            "type": "shell",
-            "command": "dir /s /b *.txt",
-            "response": "找到TXT文件:\n{result}",
-        },
-        
-        # 文件查找类 - Python
-        r'查找.*?py': {
-            "type": "shell",
-            "command": "dir /s /b *.py",
-            "response": "找到Python文件:\n{result}",
-        },
-        r'搜索.*?python': {
-            "type": "shell",
-            "command": "dir /s /b *.py",
-            "response": "找到Python文件:\n{result}",
-        },
-        
-        # 文件查找类 - JSON
-        r'查找.*?json': {
-            "type": "shell",
-            "command": "dir /s /b *.json",
-            "response": "找到JSON文件:\n{result}",
-        },
-        
-        # 文件查找类 - 通用
-        r'查找.*?文件': {
-            "type": "shell",
-            "command": "dir /s /b *.*",
-            "response": "找到文件:\n{result}",
-        },
-        
-        # 目录查看类
-        r'查看.*?目录': {
-            "type": "tool",
-            "action": "WORKSPACE_TREE",
-            "args": {"path": ""},
-        },
-        r'列出.*?目录': {
-            "type": "tool",
-            "action": "WORKSPACE_TREE",
-            "args": {"path": ""},
-        },
-        r'show.*?directory': {
-            "type": "tool",
-            "action": "WORKSPACE_TREE",
-            "args": {"path": ""},
-        },
-    }
+    @property
+    def PATTERNS(self) -> Dict[str, Dict[str, Any]]:
+        """动态生成任务模式（支持跨平台）"""
+        return {
+            r'查找.*?csv': {
+                "type": "shell",
+                "command": _get_find_command("csv"),
+                "response": "找到CSV文件:\n{result}",
+            },
+            r'搜索.*?csv': {
+                "type": "shell",
+                "command": _get_find_command("csv"),
+                "response": "找到CSV文件:\n{result}",
+            },
+            r'查找.*?txt': {
+                "type": "shell",
+                "command": _get_find_command("txt"),
+                "response": "找到TXT文件:\n{result}",
+            },
+            r'搜索.*?txt': {
+                "type": "shell",
+                "command": _get_find_command("txt"),
+                "response": "找到TXT文件:\n{result}",
+            },
+            r'查找.*?py': {
+                "type": "shell",
+                "command": _get_find_command("py"),
+                "response": "找到Python文件:\n{result}",
+            },
+            r'搜索.*?python': {
+                "type": "shell",
+                "command": _get_find_command("py"),
+                "response": "找到Python文件:\n{result}",
+            },
+            r'查找.*?json': {
+                "type": "shell",
+                "command": _get_find_command("json"),
+                "response": "找到JSON文件:\n{result}",
+            },
+            r'查找.*?xlsx': {
+                "type": "shell",
+                "command": _get_find_command("xlsx"),
+                "response": "找到Excel文件:\n{result}",
+            },
+            r'查找.*?文件': {
+                "type": "tool",
+                "action": "WORKSPACE_TREE",
+                "args": {"path": ""},
+            },
+            r'查看.*?目录': {
+                "type": "tool",
+                "action": "WORKSPACE_TREE",
+                "args": {"path": ""},
+            },
+            r'列出.*?目录': {
+                "type": "tool",
+                "action": "WORKSPACE_TREE",
+                "args": {"path": ""},
+            },
+            r'show.*?directory': {
+                "type": "tool",
+                "action": "WORKSPACE_TREE",
+                "args": {"path": ""},
+            },
+        }
     
     def __init__(self, shell_executor, action_handlers):
         """初始化

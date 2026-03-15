@@ -7,6 +7,7 @@
 from dataclasses import dataclass
 from typing import Optional, List, Tuple
 import logging
+import re
 
 from mini_claw.llm.deepseek_client import DeepSeekClient
 from mini_claw.prompt.router_prompt import RouterPrompt, RouteResult
@@ -97,14 +98,17 @@ class LLMRouter:
                 available_skills=self.available_skills,
                 skill_details=self.skill_details
             )
+            logger.info(f"Prompt 构建完成，长度: {len(prompt)}")
             
             response = self.llm.generate(
                 prompt=prompt,
                 temperature=0.1,  # 低温度，更确定性的判断
                 max_tokens=500
             )
+            logger.info(f"LLM 响应长度: {len(response)}")
             
             result = self.prompt.parse_response(response)
+            logger.info(f"解析结果: task_type={result.task_type}, confidence={result.confidence}")
             
             decision = RouterDecision(
                 task_type=result.task_type,
@@ -125,6 +129,8 @@ class LLMRouter:
             
         except Exception as e:
             logger.error(f"路由判断失败: {e}")
+            import traceback
+            logger.error(traceback.format_exc())
             return RouterDecision(
                 task_type="unclear",
                 confidence=0.0,
@@ -182,8 +188,7 @@ class HybridRouter:
             )
         
         # 快速路径：记下来（支持多种表达方式）
-        if "记下来" in user_lower or "保存" in user_lower and "方法" in user_lower:
-            name = user_lower.replace("记下来", "").replace("保存", "").replace("方法", "").strip()
+        if "记下来" in user_lower or ("保存" in user_lower and "方法" in user_lower):
             return RouterDecision(
                 task_type="memory",
                 confidence=0.95,
@@ -191,12 +196,36 @@ class HybridRouter:
             )
         
         # 快速路径：生成skill
-        if user_lower.startswith("生成skill"):
+        if user_lower.startswith("生成skill") or user_lower.startswith("创建skill"):
             return RouterDecision(
                 task_type="skill_generation",
                 confidence=0.95,
                 reasoning="用户要求生成技能"
             )
+        
+        # 快速路径：简单文件操作
+        simple_patterns = [
+            (r'查找.*?csv', "simple"),
+            (r'查找.*?txt', "simple"),
+            (r'查找.*?py', "simple"),
+            (r'查找.*?json', "simple"),
+            (r'查找.*?xlsx', "simple"),
+            (r'查找.*?文件', "simple"),
+            (r'搜索.*?文件', "simple"),
+            (r'列出.*?目录', "simple"),
+            (r'查看.*?目录', "simple"),
+            (r'查看.*?文件', "simple"),
+            (r'有哪些文件', "simple"),
+            (r'显示.*?目录', "simple"),
+        ]
+        
+        for pattern, task_type in simple_patterns:
+            if re.search(pattern, user_lower):
+                return RouterDecision(
+                    task_type=task_type,
+                    confidence=0.90,
+                    reasoning=f"匹配快速路径: {pattern}"
+                )
         
         # 其他情况使用 LLM 判断
         return self.llm_router.route(user_input)

@@ -135,29 +135,27 @@ class PythonExecutor:
         Returns:
             执行结果
         """
-        # 构建命令
         cmd = [sys.executable, str(file_path)]
         
-        # 设置环境变量
         env = os.environ.copy()
-        # 限制 PYTHONPATH，只允许访问 workspace
         if self.workspace_dir:
             env['PYTHONPATH'] = str(self.workspace_dir)
         
+        env['PYTHONIOENCODING'] = 'utf-8'
+        env['PYTHONUTF8'] = '1'
+        
         try:
-            # 运行 subprocess - 使用二进制模式避免编码问题
             result = subprocess.run(
                 cmd,
                 capture_output=True,
-                text=False,  # 使用二进制模式
+                text=False,
                 timeout=self.timeout,
                 cwd=self.workspace_dir or Path.cwd(),
                 env=env
             )
             
-            # 手动解码输出，使用 utf-8 并忽略错误
-            stdout = result.stdout.decode('utf-8', errors='ignore') if result.stdout else ""
-            stderr = result.stderr.decode('utf-8', errors='ignore') if result.stderr else ""
+            stdout = self._decode_output(result.stdout)
+            stderr = self._decode_output(result.stderr)
             
             return ExecutionResult(
                 stdout=stdout,
@@ -181,6 +179,28 @@ class PythonExecutor:
                 returncode=-1,
                 success=False
             )
+    
+    def _decode_output(self, data: bytes) -> str:
+        """解码输出，尝试多种编码
+        
+        Args:
+            data: 原始字节数据
+            
+        Returns:
+            解码后的字符串
+        """
+        if not data:
+            return ""
+        
+        encodings = ['utf-8', 'gbk', 'gb18030', 'latin1']
+        
+        for encoding in encodings:
+            try:
+                return data.decode(encoding)
+            except UnicodeDecodeError:
+                continue
+        
+        return data.decode('utf-8', errors='replace')
     
     def _cleanup_temp_file(self, file_path: Path) -> None:
         """清理临时文件

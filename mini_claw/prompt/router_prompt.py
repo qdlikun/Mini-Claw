@@ -80,6 +80,18 @@ class RouterPrompt:
    - 示例：如果有 skill "交易时间分布"，用户说"分析交易时间分布"应判断为 skill 类型
    - ⚠️ 重要：优先检查用户任务是否匹配某个可用 skill，而不是只看是否提到"skill"关键词
 
+7. **memory** - 记忆操作
+   - 用户要求保存方法、记录信息到记忆
+   - 示例："记下来这个方法"、"保存这个方法"、"把这个方法记下来"
+
+8. **skill_generation** - 技能生成
+   - 用户要求生成新的技能
+   - 示例："生成skill xxx"、"创建skill xxx"
+
+9. **unclear** - 无法判断
+   - 用户输入模糊，无法确定任务类型
+   - 需要提问澄清
+
 【判断规则】
 
 1. **置信度评估**
@@ -186,13 +198,18 @@ skill_params 说明：
             for name, details in skill_details.items():
                 description = details.get('description', '')
                 when_to_use = details.get('when_to_use', '')
-                parameters = details.get('parameters', [])
+                parameters = details.get('parameters', {})
                 
                 parts.append(f"\n- {name}: {description}")
                 if when_to_use:
                     parts.append(f"  用途: {when_to_use}")
                 if parameters:
-                    param_str = ', '.join([p.get('name', '') for p in parameters if p.get('name')])
+                    if isinstance(parameters, dict):
+                        param_str = ', '.join(parameters.keys())
+                    elif isinstance(parameters, list):
+                        param_str = ', '.join([p.get('name', str(p)) if isinstance(p, dict) else str(p) for p in parameters])
+                    else:
+                        param_str = str(parameters)
                     if param_str:
                         parts.append(f"  参数: {param_str}")
         elif available_skills:

@@ -5,9 +5,6 @@
 2. 不同任务类型走不同执行器
 3. 不懂就问，不瞎猜
 4. Session 机制：记住对话历史和上下文
-
-修改记录：
-- 2026-03-15 03:25:00 - 将 ReactExecutor 替换为 AgentLoop，统一使用 ProtocolParser
 """
 
 import sys
@@ -19,7 +16,7 @@ from mini_claw.router.llm_router import LLMRouter, HybridRouter, RouterDecision
 from mini_claw.executor.chat_executor import ChatExecutor
 from mini_claw.executor.script_executor import ScriptExecutor
 from mini_claw.executor.data_explore_executor import DataExploreExecutor
-from mini_claw.agent.agent_loop import AgentLoop  # 2026-03-15 03:25:00 - 改用 AgentLoop
+from mini_claw.agent.agent_loop import AgentLoop
 from mini_claw.executor.skill_executor import SkillExecutor
 from mini_claw.skills.skill_generator import SkillGenerator
 from mini_claw.session.chat_session import ChatSession

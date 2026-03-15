@@ -54,6 +54,7 @@ class ProtocolParser:
         "ASK_USER",
         "REFLECT",
         "DONE",
+        "BATCH_EXEC",
     ]
 
     def parse(self, response: str) -> ParsedStep:
@@ -79,23 +80,25 @@ class ProtocolParser:
         args_str = self._extract_section(response, "ARGS")
         expect = self._extract_section(response, "EXPECT")
 
-        # 验证必填字段
-        if not action:
-            raise ProtocolError("Missing ACTION section")
-
-        # 清理 action（去除空白和换行）
-        action = action.strip().upper()
-
-        # 解析参数
-        args = self._parse_args(args_str) if args_str else {}
-
-        return ParsedStep(
-            thought=thought or "",
-            action=action,
-            args=args,
-            expect=expect or "",
-            raw_response=response,
-        )
+        # 如果正则解析成功，直接返回
+        if action:
+            action = action.strip().upper()
+            args = self._parse_args(args_str) if args_str else {}
+            
+            return ParsedStep(
+                thought=thought or "",
+                action=action,
+                args=args,
+                expect=expect or "",
+                raw_response=response,
+            )
+        
+        # 正则解析失败，尝试 JSON 解析（后备方案）
+        json_result = self._try_parse_json(response)
+        if json_result:
+            return json_result
+        
+        raise ProtocolError("Missing ACTION section")
 
     def validate(self, response: str) -> bool:
         """验证响应格式是否正确
@@ -207,3 +210,40 @@ class ProtocolParser:
             return step.action == "DONE"
         except ProtocolError:
             return False
+    
+    def _try_parse_json(self, response: str) -> Optional[ParsedStep]:
+        """尝试解析 JSON 格式的响应（后备方案）
+
+        Args:
+            response: 响应文本
+
+        Returns:
+            解析结果，如果不是 JSON 格式返回 None
+        """
+        json_patterns = [
+            r'```json\s*(.*?)\s*```',
+            r'```\s*(.*?)\s*```',
+            r'\{.*"action".*\}',
+        ]
+        
+        for pattern in json_patterns:
+            match = re.search(pattern, response, re.DOTALL)
+            if match:
+                json_str = match.group(1) if '```' in pattern else match.group(0)
+                try:
+                    data = json.loads(json_str)
+                    
+                    if "action" not in data:
+                        continue
+                    
+                    return ParsedStep(
+                        thought=data.get("thought", ""),
+                        action=data.get("action", "").upper(),
+                        args=data.get("args", {}),
+                        expect=data.get("expect", ""),
+                        raw_response=response,
+                    )
+                except json.JSONDecodeError:
+                    continue
+        
+        return None
